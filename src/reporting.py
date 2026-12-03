@@ -2,9 +2,16 @@ from dataclasses import asdict
 from datetime import datetime
 import json
 from pathlib import Path
-import pandas as pd
-from src.alerts import MarketingAlert
 from typing import Any
+import pandas as pd
+
+from reportlab.lib import colors
+from reportlab.lib.pagesizes import A4
+from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
+from reportlab.lib.units import inch
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+
+from src.alerts import MarketingAlert
 
 
 def export_marketing_report(
@@ -13,16 +20,20 @@ def export_marketing_report(
     campaign_df: pd.DataFrame | None = None,
     segment_summary: pd.DataFrame | None = None,
     output_dir: str | Path = "reports",
+    client_name: str = "Client Account",
+    currency: str = "₦",
 ) -> dict[str, Path]:
-    """Export structured CSV tables, JSON metrics, and a Markdown executive summary."""
+    """Export JSON, CSV, Markdown, and a styled Executive PDF Audit Report."""
     report_dir = Path(output_dir)
     report_dir.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     saved_files: dict[str, Path] = {}
 
-    # 1. Save JSON snapshot of overall KPIs & alerts
+    # 1. Save JSON snapshot
     json_path = report_dir / f"kpi_summary_{timestamp}.json"
     payload: dict[str, Any] = {
+        "client_name": client_name,
+        "currency": currency,
         "generated_at": timestamp,
         "overall_kpis": overall_kpis,
         "alerts": [asdict(a) for a in alerts],
@@ -30,7 +41,7 @@ def export_marketing_report(
     json_path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     saved_files["json_summary"] = json_path
 
-    # 2. Save CSV tables if available
+    # 2. Save CSV tables
     if campaign_df is not None and not campaign_df.empty:
         camp_path = report_dir / f"campaign_performance_{timestamp}.csv"
         campaign_df.to_csv(camp_path, index=False)
@@ -41,10 +52,10 @@ def export_marketing_report(
         segment_summary.to_csv(seg_path, index=False)
         saved_files["segments_csv"] = seg_path
 
-    # 3. Build human-readable Markdown Executive Report
+    # 3. Save Markdown report
     md_path = report_dir / f"executive_report_{timestamp}.md"
     lines = [
-        f"# Marketing Intelligence Executive Report ({timestamp})",
+        f"# Marketing & Ad Spend Profit Audit — {client_name} ({timestamp})",
         "",
         "## 1. Overall KPIs",
     ]
@@ -67,4 +78,202 @@ def export_marketing_report(
     md_path.write_text("\n".join(lines), encoding="utf-8")
     saved_files["markdown_report"] = md_path
 
+    # 4. Generate Client-Ready Executive PDF Report
+    pdf_path = report_dir / f"executive_audit_report_{timestamp}.pdf"
+    _build_executive_pdf(
+        pdf_path=pdf_path,
+        client_name=client_name,
+        currency=currency,
+        overall_kpis=overall_kpis,
+        alerts=alerts,
+        campaign_df=campaign_df,
+        segment_summary=segment_summary,
+    )
+    saved_files["pdf_report"] = pdf_path
+
     return saved_files
+
+
+def _build_executive_pdf(
+    pdf_path: Path,
+    client_name: str,
+    currency: str,
+    overall_kpis: dict[str, float],
+    alerts: list[MarketingAlert],
+    campaign_df: pd.DataFrame | None,
+    segment_summary: pd.DataFrame | None,
+) -> None:
+    """Render a clean, branded A4 PDF audit report using ReportLab."""
+    doc = SimpleDocTemplate( # type: ignore
+        str(pdf_path),
+        pagesize=A4,
+        rightMargin=0.6 * inch,
+        leftMargin=0.6 * inch,
+        topMargin=0.6 * inch,
+        bottomMargin=0.6 * inch,
+    )
+    styles = getSampleStyleSheet()
+    title_style = ParagraphStyle(
+        "AuditTitle",
+        parent=styles["Heading1"],
+        fontSize=18,
+        textColor=colors.HexColor("#0F172A"),
+        spaceAfter=4,
+    )
+    subtitle_style = ParagraphStyle(
+        "AuditSubtitle",
+        parent=styles["Normal"],
+        fontSize=10,
+        textColor=colors.HexColor("#475569"),
+        spaceAfter=16,
+    )
+    section_style = ParagraphStyle(
+        "SectionHeader",
+        parent=styles["Heading2"],
+        fontSize=13,
+        textColor=colors.HexColor("#1E3A8A"),
+        spaceBefore=14,
+        spaceAfter=8,
+    )
+
+    story: list[Any] = []
+    date_label = datetime.now().strftime("%B %d, %Y")
+
+    # Header
+    story.append(Paragraph(f"Marketing & Ad Spend Profit Audit: {client_name}", title_style))
+    story.append(Paragraph(f"Generated on {date_label} | Currency: {currency}", subtitle_style))
+
+    # Section 1: Overall KPI Summary Table
+    story.append(Paragraph("1. Executive KPI Summary", section_style))
+    kpi_rows = [
+        ["Metric", "Performance", "Metric", "Performance"],
+        [
+            "Total Ad Spend",
+            f"{currency}{overall_kpis.get('total_spend', 0):,.2f}",
+            "Overall ROAS",
+            f"{overall_kpis.get('overall_roas', 0):.2f}x",
+        ],
+        [
+            "Total Revenue",
+            f"{currency}{overall_kpis.get('total_revenue', 0):,.2f}",
+            "Overall CTR",
+            f"{overall_kpis.get('overall_ctr', 0):.2f}%",
+        ],
+        [
+            "Net Profit",
+            f"{currency}{overall_kpis.get('overall_net_profit', 0):,.2f}",
+            "Overall CPA",
+            f"{currency}{overall_kpis.get('overall_cpa', 0):,.2f}",
+        ],
+    ]
+    kpi_table = Table(kpi_rows, colWidths=[1.7 * inch, 1.7 * inch, 1.7 * inch, 1.7 * inch])
+    kpi_table.setStyle(
+        TableStyle(
+            [
+                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                ("FONTSIZE", (0, 0), (-1, -1), 9.5),
+                ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                ("PADDING", (0, 0), (-1, -1), 7),
+            ]
+        )
+    )
+    story.append(kpi_table)
+    story.append(Spacer(1, 10))
+
+    # Section 2: Actionable Alerts & Profit Leaks
+    story.append(Paragraph("2. Diagnostic Alerts & Budget Waste Flags", section_style))
+    if not alerts:
+        story.append(Paragraph("All tracked campaigns are operating within target thresholds.", styles["Normal"]))
+    else:
+        for alert in alerts:
+            badge_color = "#DC2626" if alert.severity == "CRITICAL" else "#D97706"
+            story.append(
+                Paragraph(
+                    f"<font color='{badge_color}'><b>[{alert.severity}] {alert.scope}:</b></font> {alert.message}",
+                    styles["Normal"],
+                )
+            )
+            story.append(Spacer(1, 4))
+
+    # Section 3: Top Campaign Breakdown Table
+    if campaign_df is not None and not campaign_df.empty:
+        story.append(Paragraph("3. Campaign Performance Breakdown (Top 8)", section_style))
+        display_cols = [c for c in ("campaign", "channel", "spend", "revenue", "roas", "ctr") if c in campaign_df.columns]
+        if not display_cols:
+            display_cols = list(campaign_df.columns[:6])
+
+        top_camps = campaign_df[display_cols].head(8).copy()
+        camp_data = [[col.upper() for col in display_cols]]
+        for _, r in top_camps.iterrows():
+            row_vals: list[str] = []
+            for col in display_cols:
+                val = r[col]
+                if col in ("spend", "revenue") and isinstance(val, (int, float)):
+                    row_vals.append(f"{currency}{val:,.0f}")
+                elif col == "roas" and isinstance(val, (int, float)):
+                    row_vals.append(f"{val:.2f}x")
+                elif col == "ctr" and isinstance(val, (int, float)):
+                    row_vals.append(f"{val:.2f}%")
+                else:
+                    row_vals.append(str(val)[:26])
+            camp_data.append(row_vals)
+
+        col_w = (6.8 * inch) / len(display_cols)
+        camp_table = Table(camp_data, colWidths=[col_w] * len(display_cols))
+        camp_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#0F172A")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                    ("PADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        story.append(camp_table)
+
+    # Section 4: ML Customer Segments
+    if segment_summary is not None and not segment_summary.empty:
+        story.append(Paragraph("4. Machine Learning Customer Segments (RFM & LTV)", section_style))
+        seg_cols = [
+            c
+            for c in ("segment_label", "customer_count", "customer_share_pct", "avg_ltv", "total_segment_revenue")
+            if c in segment_summary.columns
+        ]
+        seg_data: list[list[Any]] = [[c.replace("_", " ").upper() for c in seg_cols]]
+        for _, r in segment_summary[seg_cols].iterrows():
+            row_vals = []
+            for col in seg_cols:
+                val = r[col]
+                if col in ("avg_ltv", "total_segment_revenue") and isinstance(val, (int, float)):
+                    row_vals.append(f"{currency}{val:,.0f}")
+                elif col == "customer_share_pct" and isinstance(val, (int, float)):
+                    row_vals.append(f"{val:.1f}%")
+                else:
+                    row_vals.append(str(val)[:26])
+            seg_data.append(row_vals)
+
+        seg_col_width = (6.8 * inch) / len(seg_cols)
+        seg_table = Table(seg_data, colWidths=[seg_col_width] * len(seg_cols))
+        seg_table.setStyle(
+            TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1E3A8A")),
+                    ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+                    ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+                    ("FONTSIZE", (0, 0), (-1, -1), 8.5),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#CBD5E1")),
+                    ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F8FAFC")]),
+                    ("PADDING", (0, 0), (-1, -1), 6),
+                ]
+            )
+        )
+        story.append(seg_table)
+
+    doc.build(story)

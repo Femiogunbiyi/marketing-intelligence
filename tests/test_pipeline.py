@@ -90,3 +90,4 @@ def test_alerts_and_reporting(sample_raw_df: pd.DataFrame, tmp_path: Path) -> No
     saved = export_marketing_report(kpis, alerts, campaign_df=camp_df, output_dir=tmp_path)
     assert saved["json_summary"].is_file()
     assert saved["markdown_report"].is_file()
+    assert saved["pdf_report"].is_file()

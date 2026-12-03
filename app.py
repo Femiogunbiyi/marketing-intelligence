@@ -146,13 +146,23 @@ else:
         else:
             st.warning(f"⚠️ **[{alert.scope}]** {alert.message}")
 
-if st.button("📥 Export Snapshot to reports/ Folder"):
+client_name = st.text_input("Client / Brand Name (for PDF Audit Header)", value="Sample Lagos E-Commerce")
+
+if st.button("📥 Generate & Export Client Audit Package"):
     saved = export_marketing_report(
         overall_kpis=overall_kpis,
         alerts=alerts,
         campaign_df=campaign_df,
         segment_summary=segment_summary,
+        client_name=client_name,
+        currency=currency,
     )
-    st.success("Reports saved successfully:")
-    for label, path in saved.items():
-        st.write(f"- **{label}**: `{path}`")
+    st.success("Audit package generated successfully!")
+    pdf_file = saved["pdf_report"]
+    st.download_button(
+        label="📄 Download Client PDF Audit Report",
+        data=pdf_file.read_bytes(),
+        file_name=pdf_file.name,
+        mime="application/pdf",
+    )
+
