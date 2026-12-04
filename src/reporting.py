@@ -104,7 +104,10 @@ def _build_executive_pdf(
     segment_summary: pd.DataFrame | None,
 ) -> None:
     """Render a clean, branded A4 PDF audit report using ReportLab."""
-    doc = SimpleDocTemplate( # type: ignore
+    # Helvetica lacks the Unicode '₦' glyph; use 'NGN ' in PDF text so it never renders as a box
+    pdf_currency = "NGN " if currency == "₦" else currency
+
+    doc = SimpleDocTemplate(  # type: ignore
         str(pdf_path),
         pagesize=A4,
         rightMargin=0.6 * inch,
@@ -141,7 +144,7 @@ def _build_executive_pdf(
 
     # Header
     story.append(Paragraph(f"Marketing & Ad Spend Profit Audit: {client_name}", title_style))
-    story.append(Paragraph(f"Generated on {date_label} | Currency: {currency}", subtitle_style))
+    story.append(Paragraph(f"Generated on {date_label} | Currency: {pdf_currency.strip()}", subtitle_style))
 
     # Section 1: Overall KPI Summary Table
     story.append(Paragraph("1. Executive KPI Summary", section_style))
@@ -149,24 +152,24 @@ def _build_executive_pdf(
         ["Metric", "Performance", "Metric", "Performance"],
         [
             "Total Ad Spend",
-            f"{currency}{overall_kpis.get('total_spend', 0):,.2f}",
+            f"{pdf_currency}{overall_kpis.get('total_spend', 0):,.2f}",
             "Overall ROAS",
             f"{overall_kpis.get('overall_roas', 0):.2f}x",
         ],
         [
             "Total Revenue",
-            f"{currency}{overall_kpis.get('total_revenue', 0):,.2f}",
+            f"{pdf_currency}{overall_kpis.get('total_revenue', 0):,.2f}",
             "Overall CTR",
             f"{overall_kpis.get('overall_ctr', 0):.2f}%",
         ],
         [
             "Net Profit",
-            f"{currency}{overall_kpis.get('overall_net_profit', 0):,.2f}",
+            f"{pdf_currency}{overall_kpis.get('overall_net_profit', 0):,.2f}",
             "Overall CPA",
-            f"{currency}{overall_kpis.get('overall_cpa', 0):,.2f}",
+            f"{pdf_currency}{overall_kpis.get('overall_cpa', 0):,.2f}",
         ],
     ]
-    kpi_table = Table(kpi_rows, colWidths=[1.7 * inch, 1.7 * inch, 1.7 * inch, 1.7 * inch])
+    kpi_table = Table(kpi_rows, colWidths=[1.6 * inch, 1.8 * inch, 1.6 * inch, 1.8 * inch])
     kpi_table.setStyle(
         TableStyle(
             [
@@ -201,28 +204,28 @@ def _build_executive_pdf(
     # Section 3: Top Campaign Breakdown Table
     if campaign_df is not None and not campaign_df.empty:
         story.append(Paragraph("3. Campaign Performance Breakdown (Top 8)", section_style))
-        display_cols = [c for c in ("campaign", "channel", "spend", "revenue", "roas", "ctr") if c in campaign_df.columns]
+        display_cols = [c for c in ("campaign", "spend", "revenue", "roas", "ctr") if c in campaign_df.columns]
         if not display_cols:
-            display_cols = list(campaign_df.columns[:6])
+            display_cols = list(campaign_df.columns[:5])
 
         top_camps = campaign_df[display_cols].head(8).copy()
-        camp_data = [[col.upper() for col in display_cols]]
+        camp_data: list[list[Any]] = [[col.upper() for col in display_cols]]
         for _, r in top_camps.iterrows():
             row_vals: list[str] = []
             for col in display_cols:
                 val = r[col]
                 if col in ("spend", "revenue") and isinstance(val, (int, float)):
-                    row_vals.append(f"{currency}{val:,.0f}")
+                    row_vals.append(f"{pdf_currency}{val:,.0f}")
                 elif col == "roas" and isinstance(val, (int, float)):
                     row_vals.append(f"{val:.2f}x")
                 elif col == "ctr" and isinstance(val, (int, float)):
                     row_vals.append(f"{val:.2f}%")
                 else:
-                    row_vals.append(str(val)[:26])
+                    row_vals.append(str(val)[:28])
             camp_data.append(row_vals)
 
-        col_w = (6.8 * inch) / len(display_cols)
-        camp_table = Table(camp_data, colWidths=[col_w] * len(display_cols))
+        col_widths = [2.2 * inch] + [(4.6 * inch) / max(1, len(display_cols) - 1)] * (len(display_cols) - 1)
+        camp_table = Table(camp_data, colWidths=col_widths)
         camp_table.setStyle(
             TableStyle(
                 [
@@ -246,21 +249,28 @@ def _build_executive_pdf(
             for c in ("segment_label", "customer_count", "customer_share_pct", "avg_ltv", "total_segment_revenue")
             if c in segment_summary.columns
         ]
-        seg_data: list[list[Any]] = [[c.replace("_", " ").upper() for c in seg_cols]]
+        header_map = {
+            "segment_label": "SEGMENT",
+            "customer_count": "CUSTOMERS",
+            "customer_share_pct": "SHARE (%)",
+            "avg_ltv": "AVG LTV",
+            "total_segment_revenue": "TOTAL REVENUE",
+        }
+        seg_data: list[list[Any]] = [[header_map.get(c, c.upper()) for c in seg_cols]]
         for _, r in segment_summary[seg_cols].iterrows():
             row_vals = []
             for col in seg_cols:
                 val = r[col]
                 if col in ("avg_ltv", "total_segment_revenue") and isinstance(val, (int, float)):
-                    row_vals.append(f"{currency}{val:,.0f}")
+                    row_vals.append(f"{pdf_currency}{val:,.0f}")
                 elif col == "customer_share_pct" and isinstance(val, (int, float)):
                     row_vals.append(f"{val:.1f}%")
                 else:
-                    row_vals.append(str(val)[:26])
+                    row_vals.append(str(val))
             seg_data.append(row_vals)
 
-        seg_col_width = (6.8 * inch) / len(seg_cols)
-        seg_table = Table(seg_data, colWidths=[seg_col_width] * len(seg_cols))
+        seg_widths = [1.8 * inch, 1.0 * inch, 1.0 * inch, 1.4 * inch, 1.6 * inch][: len(seg_cols)]
+        seg_table = Table(seg_data, colWidths=seg_widths)
         seg_table.setStyle(
             TableStyle(
                 [
@@ -276,4 +286,4 @@ def _build_executive_pdf(
         )
         story.append(seg_table)
 
-    doc.build(story)
+    doc.build(story)  # type: ignore
