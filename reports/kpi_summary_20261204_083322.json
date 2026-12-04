@@ -1,0 +1,44 @@
+{
+  "client_name": "",
+  "currency": "\u20a6",
+  "generated_at": "20261204_083322",
+  "overall_kpis": {
+    "total_impressions": 4166030.0,
+    "total_clicks": 146920.0,
+    "total_conversions": 5493.0,
+    "total_spend": 22807612.6,
+    "total_revenue": 115796011.32,
+    "overall_ctr": 3.53,
+    "overall_cpc": 155.24,
+    "overall_conversion_rate": 3.74,
+    "overall_cpa": 4152.12,
+    "overall_roas": 5.08,
+    "overall_net_profit": 92988398.72
+  },
+  "alerts": [
+    {
+      "severity": "WARNING",
+      "scope": "Meta Cold Traffic - Nationwide",
+      "metric": "roas",
+      "actual_value": 0.8,
+      "threshold": 1.5,
+      "message": "Campaign 'Meta Cold Traffic - Nationwide' ROAS is 0.80x (target >= 1.50x)."
+    },
+    {
+      "severity": "WARNING",
+      "scope": "TikTok Influencer Broad",
+      "metric": "roas",
+      "actual_value": 0.25,
+      "threshold": 1.5,
+      "message": "Campaign 'TikTok Influencer Broad' ROAS is 0.25x (target >= 1.50x)."
+    },
+    {
+      "severity": "WARNING",
+      "scope": "TikTok Influencer Broad",
+      "metric": "ctr",
+      "actual_value": 0.63,
+      "threshold": 1.0,
+      "message": "Campaign 'TikTok Influencer Broad' CTR is 0.63% (target >= 1.00%)."
+    }
+  ]
+}

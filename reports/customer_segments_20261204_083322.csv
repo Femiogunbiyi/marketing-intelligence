@@ -1,0 +1,5 @@
+segment_label,customer_count,avg_recency_days,avg_frequency,avg_ltv,total_segment_revenue,customer_share_pct
+Champions (High Value),22,20.68,7.73,2954105.01,64990310.24,25.29
+Loyal Customers,19,7.0,3.0,1343827.2,25532716.83,21.84
+Potential / Recent,38,49.21,1.66,665078.53,25272984.25,43.68
+At-Risk / Dormat,8,36.5,1.25,0.0,0.0,9.2
