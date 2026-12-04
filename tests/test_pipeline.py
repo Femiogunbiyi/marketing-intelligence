@@ -10,6 +10,8 @@ from src.customer_analysis import compute_rfm_and_ltv, summarize_customer_retent
 from src.segmentation import segment_customers_kmeans, summarize_segments
 from src.alerts import check_marketing_alerts
 from src.reporting import export_marketing_report
+from unittest.mock import MagicMock, patch
+from src.api_connectors import fetch_meta_ads_insights, fetch_paystack_transactions
 
 
 @pytest.fixture
@@ -91,3 +93,52 @@ def test_alerts_and_reporting(sample_raw_df: pd.DataFrame, tmp_path: Path) -> No
     assert saved["json_summary"].is_file()
     assert saved["markdown_report"].is_file()
     assert saved["pdf_report"].is_file()
+
+
+@patch("src.api_connectors.requests.get")
+def test_api_connectors_meta_and_paystack(mock_get: MagicMock) -> None:
+    # 1. Mock Meta Ads Graph API response
+    meta_response = MagicMock()
+    meta_response.ok = True
+    meta_response.json.return_value = {
+        "data": [
+            {
+                "date_start": "2026-11-01",
+                "campaign_name": "IG Skincare Retargeting",
+                "impressions": "10000",
+                "inline_link_clicks": "300",
+                "spend": "50000.00",
+                "actions": [{"action_type": "purchase", "value": "10"}],
+                "action_values": [{"action_type": "purchase", "value": "250000.00"}],
+            }
+        ],
+        "paging": {},
+    }
+
+    # 2. Mock Paystack Transaction API response (25,000,000 kobo = 250,000 NGN)
+    paystack_response = MagicMock()
+    paystack_response.ok = True
+    paystack_response.json.return_value = {
+        "data": [
+            {
+                "paid_at": "2026-11-01T14:30:00.000Z",
+                "amount": 25000000,
+                "channel": "card",
+                "customer": {"email": "vip.buyer@gmail.com"},
+            }
+        ],
+        "meta": {"pageCount": 1},
+    }
+
+    mock_get.side_effect = [meta_response, paystack_response]
+
+    meta_df = fetch_meta_ads_insights("123456789", "fake_token")
+    assert len(meta_df) == 1
+    assert meta_df.iloc[0]["spend"] == 50000.0
+    assert meta_df.iloc[0]["revenue"] == 250000.0
+
+    paystack_df = fetch_paystack_transactions("sk_test_fake")
+    assert len(paystack_df) == 1
+    assert paystack_df.iloc[0]["revenue"] == 250000.0
+    assert paystack_df.iloc[0]["customer_id"] == "vip.buyer@gmail.com"
+

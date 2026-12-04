@@ -1,4 +1,6 @@
+import os
 from pathlib import Path
+from dotenv import load_dotenv
 import pandas as pd
 import streamlit as st
 
@@ -10,7 +12,9 @@ from src.customer_analysis import compute_rfm_and_ltv, summarize_customer_retent
 from src.segmentation import segment_customers_kmeans, summarize_segments
 from src.alerts import check_marketing_alerts
 from src.reporting import export_marketing_report
+from src.api_connectors import fetch_meta_ads_insights
 
+load_dotenv()
 
 st.set_page_config(
     page_title="Marketing Intelligence Dashboard",
@@ -23,9 +27,54 @@ st.caption("Automated KPI tracking, campaign diagnostics, RFM customer segmentat
 
 # --- Sidebar: Data Source, Currency & Alert Controls ---
 st.sidebar.header("⚙️ Pipeline Settings")
-uploaded_file = st.sidebar.file_uploader("Upload Raw Marketing CSV", type=["csv"])
-default_csv_path = Path("data/raw/sample_lagos_ecommerce.csv")
+data_source = st.sidebar.radio(
+    "Data Source",
+    options=["CSV Upload / Sample", "Live Meta Ads API"],
+    index=0,
+)
 currency = st.sidebar.selectbox("Display Currency", options=["₦", "$", "£", "€"], index=0)
+
+raw_df: pd.DataFrame | None = None
+
+if data_source == "CSV Upload / Sample":
+    uploaded_file = st.sidebar.file_uploader("Upload Raw Marketing CSV", type=["csv"])
+    default_csv_path = Path("data/raw/sample_lagos_ecommerce.csv")
+    if uploaded_file is not None:
+        raw_df = pd.read_csv(uploaded_file)
+    elif default_csv_path.is_file():
+        raw_df = load_marketing_data(default_csv_path)
+else:
+    st.sidebar.markdown("**Meta Ads API Credentials**")
+    meta_account_id = st.sidebar.text_input(
+        "Ad Account ID",
+        value=os.getenv("META_AD_ACCOUNT_ID", ""),
+        placeholder="e.g., 123456789012345",
+    )
+    meta_token = st.sidebar.text_input(
+        "Access Token",
+        value=os.getenv("META_ACCESS_TOKEN", ""),
+        type="password",
+    )
+    date_preset = st.sidebar.selectbox(
+        "Date Range",
+        options=["last_7d", "last_14d", "last_30d", "last_90d"],
+        index=2,
+    )
+    if st.sidebar.button("🔄 Fetch Live Meta Ads Data"):
+        if not meta_account_id or not meta_token:
+            st.sidebar.error("Please provide both Ad Account ID and Access Token.")
+        else:
+            try:
+                with st.spinner("Pulling live insights from Meta Graph API..."):
+                    st.session_state["meta_live_df"] = fetch_meta_ads_insights(
+                        ad_account_id=meta_account_id,
+                        access_token=meta_token,
+                        date_preset=date_preset,
+                    )
+            except Exception as exc:
+                st.sidebar.error(str(exc))
+
+    raw_df = st.session_state.get("meta_live_df")
 
 st.sidebar.subheader("🚨 Alert Thresholds")
 min_roas = st.sidebar.slider("Minimum Target ROAS (x)", min_value=0.5, max_value=10.0, value=1.5, step=0.1)
@@ -34,23 +83,15 @@ n_clusters = st.sidebar.slider("ML Customer Segments (K)", min_value=2, max_valu
 
 
 @st.cache_data
-def run_cleaning_and_metrics(raw_df: pd.DataFrame) -> pd.DataFrame:
+def run_cleaning_and_metrics(df: pd.DataFrame) -> pd.DataFrame:
     """Clean raw data and compute row-level KPIs (cached for fast UI interactions)."""
-    cleaned = clean_marketing_data(raw_df)
+    cleaned = clean_marketing_data(df)
     return add_core_marketing_metrics(cleaned)
 
 
-# --- Load Data (Uploaded CSV or Default Local File) ---
-raw_df: pd.DataFrame | None = None
-if uploaded_file is not None:
-    raw_df = pd.read_csv(uploaded_file)
-elif default_csv_path.is_file():
-    raw_df = load_marketing_data(default_csv_path)
-
 if raw_df is None or raw_df.empty:
     st.info(
-        "👋 Upload a raw marketing CSV in the sidebar—or place one at "
-        "`data/raw/marketing_data.csv`—to launch your automated dashboard."
+        "👋 Upload a CSV or click **Fetch Live Meta Ads Data** in the sidebar to load your dashboard."
     )
     st.stop()
 

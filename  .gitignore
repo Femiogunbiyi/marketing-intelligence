@@ -29,3 +29,5 @@ reports/*
 data/raw/*.csv
 !data/raw/sample_lagos_ecommerce.csv
 data/processed/*.csv
+
+.env

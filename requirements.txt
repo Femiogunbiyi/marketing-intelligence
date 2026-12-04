@@ -51,6 +51,7 @@ Pygments==2.21.0
 pyparsing==3.3.3
 pytest==9.2.0
 python-dateutil==4.0.0
+python-dotenv==1.2.4
 python-multipart==0.0.34
 pyzmq==27.3.0
 referencing==0.37.0
