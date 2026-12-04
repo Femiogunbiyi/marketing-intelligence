@@ -12,7 +12,7 @@ from src.customer_analysis import compute_rfm_and_ltv, summarize_customer_retent
 from src.segmentation import segment_customers_kmeans, summarize_segments
 from src.alerts import check_marketing_alerts
 from src.reporting import export_marketing_report
-from src.api_connectors import fetch_meta_ads_insights
+from src.api_connectors import fetch_meta_ads_insights, fetch_paystack_transactions
 
 load_dotenv()
 
@@ -29,7 +29,12 @@ st.caption("Automated KPI tracking, campaign diagnostics, RFM customer segmentat
 st.sidebar.header("⚙️ Pipeline Settings")
 data_source = st.sidebar.radio(
     "Data Source",
-    options=["CSV Upload / Sample", "Live Meta Ads API"],
+    options=[
+        "CSV Upload / Sample",
+        "Live Meta Ads API",
+        "Live Paystack API",
+        "Combined: Meta Ads + Paystack",
+    ],
     index=0,
 )
 currency = st.sidebar.selectbox("Display Currency", options=["₦", "$", "£", "€"], index=0)
@@ -43,38 +48,82 @@ if data_source == "CSV Upload / Sample":
         raw_df = pd.read_csv(uploaded_file)
     elif default_csv_path.is_file():
         raw_df = load_marketing_data(default_csv_path)
-else:
-    st.sidebar.markdown("**Meta Ads API Credentials**")
-    meta_account_id = st.sidebar.text_input(
-        "Ad Account ID",
-        value=os.getenv("META_AD_ACCOUNT_ID", ""),
-        placeholder="e.g., 123456789012345",
-    )
-    meta_token = st.sidebar.text_input(
-        "Access Token",
-        value=os.getenv("META_ACCESS_TOKEN", ""),
-        type="password",
-    )
-    date_preset = st.sidebar.selectbox(
-        "Date Range",
-        options=["last_7d", "last_14d", "last_30d", "last_90d"],
-        index=2,
-    )
-    if st.sidebar.button("🔄 Fetch Live Meta Ads Data"):
-        if not meta_account_id or not meta_token:
-            st.sidebar.error("Please provide both Ad Account ID and Access Token.")
-        else:
-            try:
-                with st.spinner("Pulling live insights from Meta Graph API..."):
-                    st.session_state["meta_live_df"] = fetch_meta_ads_insights(
-                        ad_account_id=meta_account_id,
-                        access_token=meta_token,
-                        date_preset=date_preset,
-                    )
-            except Exception as exc:
-                st.sidebar.error(str(exc))
 
-    raw_df = st.session_state.get("meta_live_df")
+else:
+    use_meta = data_source in ("Live Meta Ads API", "Combined: Meta Ads + Paystack")
+    use_paystack = data_source in ("Live Paystack API", "Combined: Meta Ads + Paystack")
+
+    meta_account_id = ""
+    meta_token = ""
+    date_preset = "last_30d"
+    paystack_key = ""
+    paystack_pages = 5
+
+    if use_meta:
+        st.sidebar.markdown("**Meta Ads API Credentials**")
+        meta_account_id = st.sidebar.text_input(
+            "Ad Account ID",
+            value=os.getenv("META_AD_ACCOUNT_ID", ""),
+            placeholder="e.g., 123456789012345",
+        )
+        meta_token = st.sidebar.text_input(
+            "Meta Access Token",
+            value=os.getenv("META_ACCESS_TOKEN", ""),
+            type="password",
+        )
+        date_preset = st.sidebar.selectbox(
+            "Meta Date Range",
+            options=["last_7d", "last_14d", "last_30d", "last_90d"],
+            index=2,
+        )
+
+    if use_paystack:
+        st.sidebar.markdown("**Paystack API Credentials**")
+        paystack_key = st.sidebar.text_input(
+            "Paystack Secret Key",
+            value=os.getenv("PAYSTACK_SECRET_KEY", ""),
+            type="password",
+            placeholder="sk_live_... or sk_test_...",
+        )
+        paystack_pages = st.sidebar.slider("Max Pages to Fetch (100 tx/page)", min_value=1, max_value=20, value=5)
+
+    if st.sidebar.button("🔄 Fetch Live Data"):
+        frames: list[pd.DataFrame] = []
+        try:
+            with st.spinner("Syncing live data from connected APIs..."):
+                if use_meta:
+                    if not meta_account_id or not meta_token:
+                        st.sidebar.error("Please enter both Meta Ad Account ID and Access Token.")
+                        st.stop()
+                    frames.append(
+                        fetch_meta_ads_insights(
+                            ad_account_id=meta_account_id,
+                            access_token=meta_token,
+                            date_preset=date_preset,
+                        )
+                    )
+
+                if use_paystack:
+                    if not paystack_key:
+                        st.sidebar.error("Please enter your Paystack Secret Key.")
+                        st.stop()
+                    frames.append(
+                        fetch_paystack_transactions(
+                            secret_key=paystack_key,
+                            max_pages=paystack_pages,
+                        )
+                    )
+
+            non_empty = [df for df in frames if not df.empty]
+            if non_empty:
+                st.session_state["api_live_df"] = pd.concat(non_empty, ignore_index=True)
+                st.sidebar.success(f"Synced {len(st.session_state['api_live_df']):,} rows!")
+            else:
+                st.sidebar.warning("Connected successfully, but zero records were returned for this range.")
+        except Exception as exc:
+            st.sidebar.error(str(exc))
+
+    raw_df = st.session_state.get("api_live_df")
 
 st.sidebar.subheader("🚨 Alert Thresholds")
 min_roas = st.sidebar.slider("Minimum Target ROAS (x)", min_value=0.5, max_value=10.0, value=1.5, step=0.1)
@@ -91,7 +140,7 @@ def run_cleaning_and_metrics(df: pd.DataFrame) -> pd.DataFrame:
 
 if raw_df is None or raw_df.empty:
     st.info(
-        "👋 Upload a CSV or click **Fetch Live Meta Ads Data** in the sidebar to load your dashboard."
+        "👋 Upload a CSV or click **Fetch Live Data** in the sidebar to load your dashboard."
     )
     st.stop()
 
